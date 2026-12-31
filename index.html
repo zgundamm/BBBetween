@@ -274,6 +274,8 @@ body{background:#e7dfc8;color:var(--ink)}
 .pill,.hbtn{background:rgba(38,44,50,.80);color:#f3ead2;border:1px solid rgba(247,240,220,.38);
  border-radius:14px 18px 13px 17px/17px 13px 18px 14px;box-shadow:0 4px 14px rgba(38,44,50,.28)}
 .ic1{background:#b03a26}.ic2{background:#8a6a42}.ic3{background:#c98a3a}.ic4{background:#3d7a72}
+#btnSave{background:#c22f1d;color:#fff;border-color:#ffb3a3;box-shadow:0 4px 14px rgba(194,47,29,.45)}
+#btnSave.saved{background:#e0442a}
 #objective{background-color:rgba(247,240,220,.94);background-image:var(--paper-tex);
  border:1.5px solid var(--ink-soft);border-radius:16px 20px 15px 19px/19px 15px 20px 16px;
  box-shadow:0 8px 22px rgba(38,44,50,.25)}
@@ -1498,7 +1500,8 @@ function storyHTML(s){
  html+="<div id='storyDots'>"+STORY.map(function(_,i){
    return "<i class='"+(i===storyScene?"on":"")+"'></i>";}).join("")+"</div>";
  if(s.titleScreen){
-   html+="<div class='btns'><button class='btn' id='btnStart'>開始故事</button>"+
+   html+="<div class='btns'>"+(readAutoSave()?"<button class='btn' id='btnContinueAuto' style='background:#c22f1d;color:#fff'>繼續上次進度（自動存檔）</button>":"")+
+    "<button class='btn' id='btnStart'>開始故事</button>"+
     "<button class='btn ghost' id='btnLoadIntro'>貼上存檔碼繼續</button></div>"+
     "<p class='small center' style='margin-top:14px'>建議開啟聲音：廟鐘、風鈴與木魚會陪你走完序章<br>不用走路：看著畫面，點選項就直接進入劇情</p>";
  }else{
@@ -1530,6 +1533,16 @@ function renderStory(animate){
 function bindStory(){
  var start=$("btnStart"),load=$("btnLoadIntro"),prev=$("btnStoryPrev"),next=$("btnStoryNext");
  if(start)start.onclick=function(){ensureAudio();sfx("bell");storyScene=1;renderStory(true);};
+ var cont=$("btnContinueAuto");
+ if(cont)cont.onclick=function(){
+   ensureAudio();var s=readAutoSave();if(!s)return;
+   applyLoadedSave(s);
+   transitionTo("廟","歡迎回來",rankName()+"・"+displayName(),function(){
+     $("intro").style.display="none";started=true;startAmbient();applySoundSetting();
+     updateHUD();updateObjective();maybePromote();renderSceneChoices(true);
+     toast("已讀取自動存檔，歡迎回來，"+displayName()+"。");
+   },"bell");
+ };
  if(load)load.onclick=function(){ensureAudio();openSave();};
  if(prev)prev.onclick=function(){if(storyScene>0){storyScene--;renderStory(true);}};
  if(next)next.onclick=function(){
@@ -5927,15 +5940,56 @@ function openHelp(){
  "<div class='kv'><span>音效</span><b>上方「音效」按鈕可開關</b></div>"+
  "<div class='kv'><span>卡關</span><b>去問 MUSE神，她會提示</b></div>"+
  "<div class='kv'><span>主角</span><b>上方「主角」可改名字、換主角</b></div>"+
- "<div class='kv'><span>存檔</span><b>複製存檔碼，下次貼回來</b></div>"+
+ "<div class='kv'><span>存檔</span><b>自動存檔在這台裝置；紅色存檔鍵可複製存檔碼備份</b></div>"+
  "<p class='lead' style='margin-top:12px'>沒有戰鬥壓力，沒有每日懲罰。探索未知世界，保持好心情。</p>"+
  "<div class='closeRow'><button class='btn' onclick='closePanel()'>開始探索</button></div>");
 }
 function encodeSave(){return btoa(unescape(encodeURIComponent(JSON.stringify(G))));}
 function decodeSave(s){return JSON.parse(decodeURIComponent(escape(atob(s.trim()))));}
+/* ---------- 自動存檔：進度自動存在這台裝置，開局可直接繼續 ---------- */
+var AUTOSAVE_KEY="zhi-jiao-zhi-jian-autosave-v2",lastAutoCode="";
+function autoSave(force){
+ if(!started)return;
+ try{
+  var code=encodeSave();
+  if(!force&&code===lastAutoCode)return;
+  localStorage.setItem(AUTOSAVE_KEY,code);lastAutoCode=code;
+  var b=$("btnSave");
+  if(b){b.classList.add("saved");b.textContent="已存檔";
+    clearTimeout(b._t);b._t=setTimeout(function(){b.classList.remove("saved");b.textContent="存檔";},1400);}
+ }catch(e){}
+}
+function readAutoSave(){
+ try{var c=localStorage.getItem(AUTOSAVE_KEY);if(!c)return null;
+  var s=decodeSave(c);return (s&&(s.v===1||s.v===2)&&s.heroCreated)?s:null;}catch(e){return null;}
+}
+function clearAutoSave(){try{localStorage.removeItem(AUTOSAVE_KEY);}catch(e){}lastAutoCode="";}
+function applyLoadedSave(s){
+ var legacy=s.rank===undefined;
+ G=Object.assign(defaultState(),s);G.hero=sanitizeHero(s.hero);
+ G.stats=Object.assign({sweep:0,incense:0,talks:0,gifts:0,worship:0},s.stats||{});
+ G.spiritsMet=s.spiritsMet||{};
+ G.storyDone=s.storyDone||{};G.choiceLog=s.choiceLog||[];G.openAnswers=s.openAnswers||[];
+ G.jiaobei=Object.assign({sheng:0,xiao:0,yin:0,total:0},s.jiaobei||{});
+ G.fortuneBook=s.fortuneBook||{};G.dreamsSeen=s.dreamsSeen||{};
+ G.beingsMet=s.beingsMet||{};G.beingReform=s.beingReform||{};
+ G.deedCount=Object.assign({good:0,bad:0,stopped:0,prank:0},s.deedCount||{});
+ G.lastEventDay=s.lastEventDay||0;
+ if(s.hero)G.heroCreated=true;
+ if(legacy&&G.heroCreated){G.rank=3;G.templeForm="classic";G.stats.sweep=Math.max(G.stats.sweep,2);}
+ else if(s.v===1&&typeof s.rank==="number"){G.rank=Math.min(4,s.rank+1);}
+ G.v=2;
+ if(typeof G.soundOn!=="boolean")G.soundOn=true;
+ syncSceneFromSave();
+}
+setInterval(function(){autoSave(false);},4000);
+document.addEventListener("visibilitychange",function(){if(document.hidden)autoSave(true);});
+window.addEventListener("beforeunload",function(){autoSave(true);});
+document.addEventListener("click",function(){setTimeout(function(){autoSave(false);},350);});
 function openSave(){
  var code=encodeSave();
- showPanel("<h2>存檔</h2><p class='lead'>複製這段存檔碼保存好，下次貼回來就能繼續守廟。也可以下載成檔案。</p>"+
+ autoSave(true);
+ showPanel("<h2>存檔</h2><p class='lead'>進度會自動存在這台裝置，下次打開點「繼續上次進度」就好。換裝置或備份時，複製這段存檔碼保存好，貼回來就能繼續守廟。</p>"+
  "<textarea id='saveCode' readonly>"+code+"</textarea>"+
  "<div class='closeRow' style='justify-content:flex-start'><button class='btn teal' id='copySave'>複製存檔碼</button><button class='btn ghost' id='dlSave'>下載存檔檔</button></div>"+
  "<h3>讀取存檔</h3><textarea id='loadCode' placeholder='把存檔碼貼在這裡'></textarea>"+
@@ -5953,22 +6007,7 @@ function openSave(){
  };
  $("doLoad").onclick=function(){
    try{var s=decodeSave($("loadCode").value);if(!s||(s.v!==1&&s.v!==2))throw new Error("bad");
-     var legacy=s.rank===undefined;
-     G=Object.assign(defaultState(),s);G.hero=sanitizeHero(s.hero);
-     G.stats=Object.assign({sweep:0,incense:0,talks:0,gifts:0,worship:0},s.stats||{});
-     G.spiritsMet=s.spiritsMet||{};
-     G.storyDone=s.storyDone||{};G.choiceLog=s.choiceLog||[];G.openAnswers=s.openAnswers||[];
-     G.jiaobei=Object.assign({sheng:0,xiao:0,yin:0,total:0},s.jiaobei||{});
-     G.fortuneBook=s.fortuneBook||{};G.dreamsSeen=s.dreamsSeen||{};
-     G.beingsMet=s.beingsMet||{};G.beingReform=s.beingReform||{};
-     G.deedCount=Object.assign({good:0,bad:0,stopped:0,prank:0},s.deedCount||{});
-     G.lastEventDay=s.lastEventDay||0;
-     if(s.hero)G.heroCreated=true;
-     if(legacy&&G.heroCreated){G.rank=3;G.templeForm="classic";G.stats.sweep=Math.max(G.stats.sweep,2);}
-     else if(s.v===1&&typeof s.rank==="number"){G.rank=Math.min(4,s.rank+1);}
-     G.v=2;
-     if(typeof G.soundOn!=="boolean")G.soundOn=true;
-     syncSceneFromSave();
+     applyLoadedSave(s);
      closePanel();
      transitionTo("廟","歡迎回來",rankName()+"・"+displayName(),function(){
        $("intro").style.display="none";started=true;startAmbient();
@@ -5981,7 +6020,7 @@ function openSave(){
    showPanel("<h2>重新開始？</h2><p class='lead'>目前的進度會被新的一局取代。記得先複製存檔碼保存。</p>"+
    "<div class='closeRow'><button class='btn ghost' onclick='openSave()'>取消</button><button class='btn' id='confirmNew'>確定重新開始</button></div>");
    $("confirmNew").onclick=function(){
-     G=defaultState();player.x=G.px;player.y=G.py;started=false;closePanel();closeDialogue();
+     G=defaultState();player.x=G.px;player.y=G.py;started=false;clearAutoSave();closePanel();closeDialogue();
      transitionTo("霧","新的故事","先聽聽這個世界的背景",function(){
        storyScene=0;$("intro").style.display="flex";$("btnThrow").onclick=doThrow;
 $("btnJiaobeiClose").onclick=function(){closeJiaobei();};
